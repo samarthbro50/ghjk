@@ -1,0 +1,1569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Liberty City IV — 3D Open World Multiplayer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0c10; font-family: 'Inter', system-ui, sans-serif; color: #f3f4f6; }
+  #game-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+  canvas#three-canvas { display: block; width: 100%; height: 100%; }
+
+  /* GTA IV HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .interactive { pointer-events: auto; }
+
+  /* Top Bar & Stats (Top Right) */
+  #hud-top-right {
+    position: absolute; top: 16px; right: 18px;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 6px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+  }
+  .hud-pill-row { display: flex; align-items: center; gap: 8px; }
+  .hud-badge {
+    background: rgba(12, 15, 22, 0.78); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 8px;
+    padding: 4px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.4px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .fps-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+  #cash-display { font-size: 26px; font-weight: 900; color: #86efac; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+  #wanted-stars { display: flex; gap: 4px; font-size: 18px; }
+  .star-off { color: rgba(255,255,255,0.2); }
+  .star-on { color: #facc15; text-shadow: 0 0 10px rgba(250, 204, 21, 0.8); animation: pulseStar 0.7s infinite alternate; }
+  @keyframes pulseStar { from { transform: scale(1); } to { transform: scale(1.15); } }
+
+  #hunger-bar-wrap {
+    width: 148px; height: 8px; background: rgba(0,0,0,0.65); border-radius: 99px;
+    border: 1px solid rgba(255,255,255,0.15); overflow: hidden;
+  }
+  #hunger-bar { height: 100%; width: 85%; background: linear-gradient(90deg, #f59e0b, #fbbf24); transition: width 0.25s; }
+
+  /* Top Left Prompt & Radio */
+  #hud-top-left { position: absolute; top: 16px; left: 18px; display: flex; flex-direction: column; gap: 8px; max-width: 340px; }
+  #location-banner {
+    background: rgba(12, 15, 22, 0.78); backdrop-filter: blur(8px);
+    border-left: 3px solid #f59e0b; padding: 7px 12px; border-radius: 0 8px 8px 0;
+    font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+  }
+  #location-sub { font-size: 11px; font-weight: 500; color: #9ca3af; margin-top: 1px; }
+  #interact-prompt {
+    display: none; background: rgba(17, 24, 39, 0.9); border: 1px solid rgba(250, 204, 21, 0.55);
+    padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700; color: #fef08a;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5); align-items: center; gap: 8px;
+  }
+  .key-cap {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 22px; height: 22px; padding: 0 6px; border-radius: 5px;
+    background: #facc15; color: #111827; font-weight: 900; font-size: 12px;
+  }
+  #radio-toast {
+    display: none; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.4);
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; color: #7dd3fc;
+  }
+
+  /* Bottom Left: GTA IV Circular Radar */
+  #radar-wrap {
+    position: absolute; bottom: 18px; left: 18px;
+    width: 164px; height: 164px; border-radius: 50%;
+    background: rgba(10, 14, 20, 0.85);
+    box-shadow: 0 8px 30px rgba(0,0,0,0.75);
+    display: flex; align-items: center; justify-content: center;
+  }
+  canvas#radar-canvas { width: 156px; height: 156px; border-radius: 50%; }
+
+  /* Bottom Center: Toast / Notifications */
+  #toast-area {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .toast-msg {
+    background: rgba(15, 23, 42, 0.92); border: 1px solid rgba(255,255,255,0.16);
+    padding: 8px 16px; border-radius: 99px; font-size: 13px; font-weight: 600;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.5); animation: fadeSlide 0.2s ease-out;
+  }
+  @keyframes fadeSlide { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Bottom Right: Vehicle HUD & Toolbar */
+  #hud-bottom-right {
+    position: absolute; bottom: 18px; right: 18px;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+  }
+  #vehicle-hud {
+    display: none; background: rgba(12, 15, 22, 0.85); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+    padding: 10px 14px; min-width: 170px;
+  }
+  #speed-val { font-size: 28px; font-weight: 900; color: #f8fafc; line-height: 1; }
+  #speed-unit { font-size: 11px; color: #94a3b8; font-weight: 700; margin-left: 4px; }
+  #veh-name { font-size: 12px; font-weight: 700; color: #38bdf8; margin-bottom: 4px; }
+  .fuel-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 11px; color: #cbd5e1; }
+  .fuel-track { flex: 1; height: 6px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; }
+  #fuel-bar { height: 100%; width: 100%; background: #22c55e; transition: width 0.2s; }
+
+  .hud-btn-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .hud-btn {
+    background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.16);
+    color: #e2e8f0; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s; display: flex; align-items: center; gap: 5px;
+  }
+  .hud-btn:hover { background: rgba(30, 41, 59, 0.95); border-color: #facc15; color: #fff; }
+
+  /* Multiplayer Chat (Left Middle) */
+  #mp-chat {
+    position: absolute; left: 18px; bottom: 196px; width: 270px;
+    background: rgba(10, 14, 22, 0.72); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.1); border-radius: 10px;
+    padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+  }
+  #mp-chat-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: #94a3b8; }
+  #mp-chat-log { max-height: 110px; overflow-y: auto; font-size: 12px; line-height: 1.35; display: flex; flex-direction: column; gap: 3px; }
+  .chat-line { word-break: break-word; }
+  .chat-author { font-weight: 800; color: #38bdf8; }
+  .chat-sys { color: #fbbf24; font-style: italic; }
+  #mp-chat-input-row { display: flex; gap: 4px; }
+  #mp-chat-input {
+    flex: 1; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 6px; padding: 4px 8px; color: #fff; font-size: 12px; outline: none;
+  }
+  #mp-chat-input:focus { border-color: #38bdf8; }
+
+  /* Modals */
+  #modal-backdrop {
+    display: none; position: fixed; inset: 0; background: rgba(5, 8, 15, 0.7);
+    backdrop-filter: blur(6px); z-index: 30; align-items: center; justify-content: center; padding: 16px;
+  }
+  #modal-card {
+    background: #111827; border: 1px solid rgba(255,255,255,0.15); border-radius: 16px;
+    width: 100%; max-width: 460px; max-height: 86vh; overflow-y: auto;
+    padding: 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.8);
+  }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .modal-title { font-size: 19px; font-weight: 800; color: #f8fafc; }
+  .modal-sub { font-size: 13px; color: #9ca3af; margin-bottom: 14px; line-height: 1.45; }
+  .close-btn {
+    background: rgba(255,255,255,0.1); border: none; color: #e5e7eb; width: 30px; height: 30px;
+    border-radius: 8px; font-weight: 800; cursor: pointer; font-size: 15px;
+  }
+  .close-btn:hover { background: rgba(239, 68, 68, 0.8); color: #fff; }
+  .action-list { display: flex; flex-direction: column; gap: 8px; }
+  .action-item {
+    display: flex; justify-content: space-between; align-items: center;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 10px; padding: 10px 12px; cursor: pointer; transition: all 0.15s; text-align: left; color: #f3f4f6;
+  }
+  .action-item:hover { background: rgba(250, 204, 21, 0.14); border-color: #facc15; }
+  .item-name { font-size: 14px; font-weight: 700; }
+  .item-desc { font-size: 12px; color: #9ca3af; margin-top: 2px; }
+  .item-price { font-size: 13px; font-weight: 800; color: #86efac; white-space: nowrap; margin-left: 10px; }
+
+  /* Start / Title Overlay */
+  #start-screen {
+    position: fixed; inset: 0; z-index: 40;
+    background: radial-gradient(circle at 30% 20%, rgba(245, 158, 11, 0.22), rgba(9, 12, 18, 0.96) 65%);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .start-box {
+    max-width: 560px; width: 100%; background: rgba(15, 23, 42, 0.9);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 20px; padding: 28px;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.85);
+  }
+  .brand-tag {
+    display: inline-block; background: #f59e0b; color: #111827; font-weight: 900;
+    font-size: 11px; letter-spacing: 1.2px; padding: 4px 10px; border-radius: 6px; margin-bottom: 10px;
+  }
+  .start-title { font-size: 34px; font-weight: 900; letter-spacing: -1px; line-height: 1.1; margin-bottom: 8px; }
+  .start-desc { font-size: 14px; color: #cbd5e1; line-height: 1.5; margin-bottom: 18px; }
+  .feature-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 20px; }
+  .feat-chip {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 8px 10px; font-size: 12px; color: #e2e8f0;
+  }
+  .input-row { display: flex; gap: 10px; margin-bottom: 16px; }
+  .text-input {
+    flex: 1; background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 10px; padding: 10px 12px; color: #fff; font-size: 14px; font-weight: 600; outline: none;
+  }
+  .primary-btn {
+    width: 100%; background: linear-gradient(135deg, #f59e0b, #eab308); color: #111827;
+    border: none; border-radius: 12px; padding: 14px; font-size: 16px; font-weight: 900;
+    cursor: pointer; letter-spacing: 0.3px; transition: transform 0.12s;
+  }
+  .primary-btn:hover { transform: translateY(-1px); filter: brightness(1.06); }
+
+  /* Mobile / Touch Controls */
+  #touch-controls {
+    display: none; position: fixed; inset: 0; pointer-events: none; z-index: 20;
+  }
+  .touch-pad {
+    position: absolute; bottom: 20px; left: 196px; pointer-events: auto;
+    display: grid; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 42px); gap: 4px;
+  }
+  .touch-btn {
+    background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255,255,255,0.25);
+    color: #fff; border-radius: 10px; font-weight: 800; font-size: 14px;
+    display: flex; align-items: center; justify-content: center; touch-action: manipulation;
+  }
+  .touch-btn:active { background: rgba(250, 204, 21, 0.5); }
+
+  @media (max-width: 720px) {
+    #mp-chat { display: none; }
+    #radar-wrap { width: 124px; height: 124px; bottom: 12px; left: 12px; }
+    canvas#radar-canvas { width: 116px; height: 116px; }
+    .feature-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div id="game-container">
+  <canvas id="three-canvas"></canvas>
+</div>
+
+<!-- Start Screen -->
+<div id="start-screen">
+  <div class="start-box">
+    <span class="brand-tag">LIBERTY CITY IV • 60 FPS 3D</span>
+    <h1 class="start-title">Liberty City Open World</h1>
+    <p class="start-desc">
+      Explore a 3D city &amp; sandy coastline at 60 FPS. Walk into restaurants to eat, book &amp; rest in your hotel room, refuel cars at RON Gas Station, talk or hustle with NPCs, and play alongside live AI &amp; multi-tab multiplayer players.
+    </p>
+    <div class="feature-grid">
+      <div class="feat-chip">🍔 <b>Restaurants:</b> Burger Shot &amp; Cluckin' Bell</div>
+      <div class="feat-chip">🏨 <b>Hotel Room #402:</b> Sleep, Save &amp; Outfits</div>
+      <div class="feat-chip">⛽ <b>Gas Station:</b> Fuel Gauge, Refuel &amp; Repair</div>
+      <div class="feat-chip">🏖️ <b>Beach &amp; Ocean:</b> Boardwalk, Waves &amp; Buggies</div>
+      <div class="feat-chip">🏦 <b>Buildings &amp; Gear:</b> Liberty Bank &amp; Ammu-Nation</div>
+      <div class="feat-chip">🌐 <b>Multiplayer:</b> Live Bots + Multi-Tab Sync</div>
+    </div>
+    <div class="input-row">
+      <input id="player-name-input" class="text-input" type="text" maxlength="16" value="Niko_IV" placeholder="Your Gamertag">
+      <select id="graphics-select" class="text-input" style="max-width:160px;">
+        <option value="high">60 FPS High</option>
+        <option value="medium">60 FPS Balanced</option>
+      </select>
+    </div>
+    <button id="start-btn" class="primary-btn">ENTER LIBERTY CITY</button>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" style="display:none;">
+  <div id="hud-top-left">
+    <div id="location-banner">
+      <div id="location-name">Broker — Downtown</div>
+      <div id="location-sub">Explore buildings, beach, or grab a car [F]</div>
+    </div>
+    <div id="interact-prompt">
+      <span class="key-cap">E</span>
+      <span id="interact-text">Interact</span>
+    </div>
+    <div id="radio-toast">📻 Liberty Rock Radio</div>
+  </div>
+
+  <div id="hud-top-right">
+    <div class="hud-pill-row">
+      <div class="hud-badge"><span class="fps-dot"></span><span id="fps-counter">60 FPS</span></div>
+      <div class="hud-badge" id="clock-badge">14:30 • Day</div>
+      <div class="hud-badge" id="mp-count-badge">🌐 7 Online</div>
+    </div>
+    <div id="cash-display">$1,500</div>
+    <div id="wanted-stars">
+      <span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span><span class="star-off">★</span>
+    </div>
+    <div class="hud-badge" style="padding:4px 8px; gap:8px;">
+      <span style="font-size:11px;color:#fbbf24;">HUNGER</span>
+      <div id="hunger-bar-wrap"><div id="hunger-bar"></div></div>
+    </div>
+  </div>
+
+  <!-- Multiplayer Chat -->
+  <div id="mp-chat" class="interactive">
+    <div id="mp-chat-header">
+      <span>🌐 MULTIPLAYER CHAT [T]</span>
+      <span id="mp-room-label" style="color:#38bdf8;">Room: LC-01</span>
+    </div>
+    <div id="mp-chat-log"></div>
+    <div id="mp-chat-input-row">
+      <input id="mp-chat-input" type="text" placeholder="Press T or type message..." maxlength="80">
+      <button id="mp-send-btn" class="hud-btn" style="padding:4px 8px;">Send</button>
+    </div>
+  </div>
+
+  <!-- GTA IV Circular Radar -->
+  <div id="radar-wrap">
+    <canvas id="radar-canvas" width="156" height="156"></canvas>
+  </div>
+
+  <div id="toast-area"></div>
+
+  <div id="hud-bottom-right">
+    <div id="vehicle-hud">
+      <div id="veh-name">Comet GT</div>
+      <div><span id="speed-val">0</span><span id="speed-unit">MPH</span></div>
+      <div class="fuel-row">
+        <span>FUEL</span>
+        <div class="fuel-track"><div id="fuel-bar"></div></div>
+      </div>
+    </div>
+    <div class="hud-btn-row interactive">
+      <button id="btn-mp-lobby" class="hud-btn">🌐 Lobby [P]</button>
+      <button id="btn-radio" class="hud-btn">📻 Radio [R]</button>
+      <button id="btn-mute" class="hud-btn">🔊 Sound [M]</button>
+      <button id="btn-touch-toggle" class="hud-btn">🎮 Pad</button>
+      <button id="btn-controls" class="hud-btn">❔ Help</button>
+    </div>
+  </div>
+</div>
+
+<!-- On-screen Touch Controls -->
+<div id="touch-controls">
+  <div class="touch-pad">
+    <div></div><button class="touch-btn" data-key="KeyW">▲</button><div></div>
+    <button class="touch-btn" data-key="KeyA">◀</button>
+    <button class="touch-btn" data-key="KeyS">▼</button>
+    <button class="touch-btn" data-key="KeyD">▶</button>
+  </div>
+  <div style="position:absolute;bottom:92px;right:18px;display:flex;gap:8px;pointer-events:auto;">
+    <button class="touch-btn" style="width:52px;height:44px;" data-action="interact">E</button>
+    <button class="touch-btn" style="width:52px;height:44px;" data-action="vehicle">F</button>
+    <button class="touch-btn" style="width:52px;height:44px;" data-key="Space">JMP</button>
+  </div>
+</div>
+
+<!-- Modal Backdrop -->
+<div id="modal-backdrop">
+  <div id="modal-card">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-title">Menu</div>
+      <button class="close-btn" id="modal-close">✕</button>
+    </div>
+    <div class="modal-sub" id="modal-sub"></div>
+    <div class="action-list" id="modal-actions"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ==================== AUDIO ENGINE (Web Audio API) ====================
+  const AudioSys = {
+    ctx: null,
+    muted: false,
+    radioIdx: 0,
+    radioStations: ['OFF', 'Liberty Rock FM', 'Beat 102.7', 'Electro-Choc', 'The Vibe 98.8'],
+    radioTimer: null,
+    engineOsc: null,
+    engineGain: null,
+    init() {
+      if (this.ctx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.engineOsc = this.ctx.createOscillator();
+      this.engineGain = this.ctx.createGain();
+      this.engineOsc.type = 'sawtooth';
+      this.engineOsc.frequency.value = 55;
+      this.engineGain.gain.value = 0;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+      this.engineOsc.connect(filter);
+      filter.connect(this.engineGain);
+      this.engineGain.connect(this.ctx.destination);
+      this.engineOsc.start();
+    },
+    beep(freq = 440, dur = 0.1, type = 'sine', vol = 0.08) {
+      if (this.muted || !this.ctx) return;
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, this.ctx.currentTime);
+      g.gain.setValueAtTime(vol, this.ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+      o.connect(g); g.connect(this.ctx.destination);
+      o.start(); o.stop(this.ctx.currentTime + dur);
+    },
+    eat() {
+      this.beep(320, 0.07, 'triangle', 0.1);
+      setTimeout(() => this.beep(480, 0.09, 'triangle', 0.1), 90);
+      setTimeout(() => this.beep(640, 0.12, 'sine', 0.09), 180);
+    },
+    cash() {
+      this.beep(880, 0.08, 'sine', 0.09);
+      setTimeout(() => this.beep(1320, 0.18, 'sine', 0.1), 80);
+    },
+    horn() {
+      this.beep(280, 0.28, 'sawtooth', 0.08);
+      this.beep(350, 0.28, 'sawtooth', 0.07);
+    },
+    updateEngine(active, speedRatio) {
+      if (!this.engineGain || !this.ctx) return;
+      if (this.muted || !active) {
+        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+        return;
+      }
+      const freq = 52 + Math.abs(speedRatio) * 115;
+      this.engineOsc.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.05);
+      this.engineGain.gain.setTargetAtTime(0.045, this.ctx.currentTime, 0.08);
+    },
+    cycleRadio() {
+      this.radioIdx = (this.radioIdx + 1) % this.radioStations.length;
+      const name = this.radioStations[this.radioIdx];
+      const toast = document.getElementById('radio-toast');
+      toast.style.display = 'block';
+      toast.textContent = '📻 ' + name;
+      clearTimeout(this.radioToastTimer);
+      this.radioToastTimer = setTimeout(() => { toast.style.display = 'none'; }, 2800);
+      clearInterval(this.radioTimer);
+      if (this.radioIdx > 0) {
+        const scales = [
+          [],
+          [110, 130.8, 146.8, 164.8, 196],
+          [98, 116.5, 130.8, 146.8, 174.6],
+          [130.8, 155.6, 196, 233.1, 261.6],
+          [146.8, 174.6, 220, 261.6, 293.7]
+        ][this.radioIdx];
+        let step = 0;
+        this.radioTimer = setInterval(() => {
+          if (this.muted || state.inVehicle === null) return;
+          const note = scales[(step * 3 + (step % 2)) % scales.length];
+          this.beep(note, 0.18, this.radioIdx === 3 ? 'square' : 'triangle', 0.035);
+          step++;
+        }, 280);
+      }
+    }
+  };
+
+  // ==================== GAME STATE ====================
+  const state = {
+    started: false,
+    playerName: 'Niko_IV',
+    health: 100,
+    armor: 50,
+    hunger: 85,
+    cash: 1500,
+    wanted: 0,
+    outfit: 'Classic Jacket',
+    timeOfDay: 14.5,
+    inVehicle: null,
+    currentZone: 'exterior',
+    savedExteriorPos: new THREE.Vector3(0, 0, 12),
+    modalOpen: false,
+    camYaw: 0,
+    camPitch: 0.32,
+    camDist: 10.5,
+    playerPos: new THREE.Vector3(0, 0, 12),
+    playerYaw: 0,
+    playerVelY: 0,
+    onGround: true,
+    walkCycle: 0,
+    weapons: ['Fists'],
+    activeWeapon: 'Fists',
+    mpEnabled: true,
+    roomCode: 'LC-01',
+    keys: {},
+    lastTime: performance.now(),
+    fpsFrames: 0,
+    fpsLast: performance.now(),
+    fpsValue: 60
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem('lc_iv_save') || 'null');
+    if (saved) {
+      state.cash = typeof saved.cash === 'number' ? saved.cash : 1500;
+      state.outfit = saved.outfit || 'Classic Jacket';
+      state.playerName = saved.playerName || 'Niko_IV';
+      document.getElementById('player-name-input').value = state.playerName;
+    }
+  } catch (e) {}
+
+  function saveProgress() {
+    try {
+      localStorage.setItem('lc_iv_save', JSON.stringify({
+        cash: state.cash, outfit: state.outfit, playerName: state.playerName
+      }));
+    } catch (e) {}
+  }
+
+  // ==================== THREE.JS SCENE SETUP ====================
+  const canvas = document.getElementById('three-canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x7ab8e8);
+  scene.fog = new THREE.FogExp2(0x8ec5ea, 0.0032);
+
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 450);
+
+  const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.75);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.05);
+  sunLight.position.set(80, 130, 60);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 320;
+  const d = 140;
+  sunLight.shadow.camera.left = -d;
+  sunLight.shadow.camera.right = d;
+  sunLight.shadow.camera.top = d;
+  sunLight.shadow.camera.bottom = -d;
+  scene.add(sunLight);
+
+  function makeWindowTexture(baseColor, litColor) {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = baseColor; g.fillRect(0, 0, 128, 256);
+    for (let y = 10; y < 246; y += 22) {
+      for (let x = 10; x < 118; x += 22) {
+        g.fillStyle = Math.random() > 0.35 ? litColor : '#1e293b';
+        g.fillRect(x, y, 14, 14);
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    return tex;
+  }
+
+  const exteriorGroup = new THREE.Group();
+  const interiorGroup = new THREE.Group();
+  interiorGroup.visible = false;
+  scene.add(exteriorGroup);
+  scene.add(interiorGroup);
+
+  // ==================== EXTERIOR WORLD ====================
+  const colliders = [];
+  const landmarks = [];
+
+  const cityGroundMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const cityGround = new THREE.Mesh(new THREE.PlaneGeometry(310, 400), cityGroundMat);
+  cityGround.rotation.x = -Math.PI / 2;
+  cityGround.position.set(-50, 0, 0);
+  cityGround.receiveShadow = true;
+  exteriorGroup.add(cityGround);
+
+  const sandMat = new THREE.MeshLambertMaterial({ color: 0xfde68a });
+  const beachMesh = new THREE.Mesh(new THREE.PlaneGeometry(75, 400), sandMat);
+  beachMesh.rotation.x = -Math.PI / 2;
+  beachMesh.position.set(142.5, 0.02, 0);
+  beachMesh.receiveShadow = true;
+  exteriorGroup.add(beachMesh);
+
+  const boardwalkMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+  const boardwalk = new THREE.Mesh(new THREE.BoxGeometry(8, 0.25, 360), boardwalkMat);
+  boardwalk.position.set(107, 0.12, 0);
+  boardwalk.receiveShadow = true;
+  exteriorGroup.add(boardwalk);
+
+  const oceanGeo = new THREE.PlaneGeometry(160, 420, 24, 36);
+  oceanGeo.rotateX(-Math.PI / 2);
+  const oceanMat = new THREE.MeshPhongMaterial({ color: 0x0284c7, shininess: 90, flatShading: true });
+  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
+  oceanMesh.position.set(248, -0.15, 0);
+  exteriorGroup.add(oceanMesh);
+  const oceanBaseY = [];
+  for (let i = 0; i < oceanGeo.attributes.position.count; i++) {
+    oceanBaseY.push(oceanGeo.attributes.position.getY(i));
+  }
+
+  const roadMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+  const roadXs = [-90, -30, 30, 90];
+  const roadZs = [-90, -30, 30, 90];
+
+  roadXs.forEach(x => {
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(14, 340), roadMat);
+    r.rotation.x = -Math.PI / 2; r.position.set(x, 0.03, 0); r.receiveShadow = true;
+    exteriorGroup.add(r);
+    for (let z = -150; z <= 150; z += 14) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 6), stripeMat);
+      s.rotation.x = -Math.PI / 2; s.position.set(x, 0.05, z);
+      exteriorGroup.add(s);
+    }
+  });
+  roadZs.forEach(z => {
+    const r = new THREE.Mesh(new THREE.PlaneGeometry(240, 14), roadMat);
+    r.rotation.x = -Math.PI / 2; r.position.set(-10, 0.035, z); r.receiveShadow = true;
+    exteriorGroup.add(r);
+    for (let x = -120; x <= 95; x += 14) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.4), stripeMat);
+      s.rotation.x = -Math.PI / 2; s.position.set(x, 0.055, z);
+      exteriorGroup.add(s);
+    }
+  });
+
+  function addBuilding(x, z, w, d, h, color, winColor, labelInfo) {
+    const tex = makeWindowTexture(color, winColor);
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    mesh.position.set(x, h / 2, z);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    exteriorGroup.add(mesh);
+    colliders.push({ minX: x - w / 2 - 0.6, maxX: x + w / 2 + 0.6, minZ: z - d / 2 - 0.6, maxZ: z + d / 2 + 0.6 });
+
+    if (labelInfo) {
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(w * 0.8, 10), 2.2, 0.5),
+        new THREE.MeshBasicMaterial({ color: labelInfo.signColor })
+      );
+      sign.position.set(x, 5.2, z + d / 2 + 0.3);
+      exteriorGroup.add(sign);
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(1.1, 1.65, 24),
+        new THREE.MeshBasicMaterial({ color: labelInfo.signColor, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(labelInfo.doorX, 0.08, labelInfo.doorZ);
+      exteriorGroup.add(ring);
+
+      landmarks.push(labelInfo);
+    }
+  }
+
+  addBuilding(-58, -58, 24, 22, 11, '#7f1d1d', '#fde047', {
+    id: 'burger_shot', name: 'Burger Shot Restaurant', type: 'restaurant',
+    doorX: -58, doorZ: -45, signColor: 0xef4444, icon: '🍔', color: '#ef4444',
+    prompt: 'Enter Burger Shot (Eat & Restore Health)'
+  });
+
+  addBuilding(2, -58, 22, 20, 10, '#581c87', '#fef08a', {
+    id: 'cluckin_bell', name: "Cluckin' Bell Diner", type: 'restaurant',
+    doorX: 2, doorZ: -46, signColor: 0xfacc15, icon: '🍗', color: '#facc15',
+    prompt: "Enter Cluckin' Bell (Eat & Restore Health)"
+  });
+
+  addBuilding(0, 58, 28, 24, 34, '#1e3a5f', '#bae6fd', {
+    id: 'majestic_hotel', name: 'Majestic Hotel (Room #402)', type: 'hotel',
+    doorX: 0, doorZ: 44, signColor: 0x38bdf8, icon: '🏨', color: '#38bdf8',
+    prompt: 'Enter Hotel Room #402 (Sleep, Save & Outfits)'
+  });
+
+  addBuilding(-60, 58, 26, 22, 24, '#374151', '#93c5fd', {
+    id: 'liberty_bank', name: 'Bank of Liberty', type: 'bank',
+    doorX: -60, doorZ: 45, signColor: 0x22c55e, icon: '🏦', color: '#22c55e',
+    prompt: 'Enter Bank of Liberty (ATM & Vault)'
+  });
+
+  addBuilding(60, 0, 22, 20, 12, '#3f3f46', '#fca5a5', {
+    id: 'ammu_nation', name: 'Ammu-Nation & Gear', type: 'shop',
+    doorX: 60, doorZ: 12, signColor: 0xf97316, icon: '🛡️', color: '#f97316',
+    prompt: 'Enter Gear Shop (Armor & Supplies)'
+  });
+
+  const gasGroup = new THREE.Group();
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(20, 1.2, 14), new THREE.MeshLambertMaterial({ color: 0xf97316 }));
+  canopy.position.set(-58, 5.5, 2);
+  canopy.castShadow = true;
+  gasGroup.add(canopy);
+  [-66, -50].forEach(px => {
+    [-3, 7].forEach(pz => {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 5.5, 10), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
+      col.position.set(px, 2.75, pz);
+      gasGroup.add(col);
+    });
+  });
+  [-61, -55].forEach(px => {
+    const pump = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.1, 0.9), new THREE.MeshLambertMaterial({ color: 0x2563eb }));
+    pump.position.set(px, 1.05, 2);
+    gasGroup.add(pump);
+  });
+  const gasRing = new THREE.Mesh(new THREE.RingGeometry(1.5, 2.2, 24), new THREE.MeshBasicMaterial({ color: 0xf97316, side: THREE.DoubleSide }));
+  gasRing.rotation.x = -Math.PI / 2; gasRing.position.set(-58, 0.08, 6);
+  gasGroup.add(gasRing);
+  exteriorGroup.add(gasGroup);
+  landmarks.push({
+    id: 'ron_gas', name: 'RON Gas Station', type: 'gas',
+    doorX: -58, doorZ: 6, signColor: 0xf97316, icon: '⛽', color: '#f97316',
+    prompt: 'Use Gas Station (Refuel Car, Repair & Snacks)'
+  });
+
+  landmarks.push({
+    id: 'beach_zone', name: 'Firefly Beach & Boardwalk', type: 'beach',
+    doorX: 122, doorZ: 10, signColor: 0x2dd4bf, icon: '🏖️', color: '#2dd4bf',
+    prompt: 'Beach Smoothie & Jet-Ski Stand'
+  });
+
+  function addPalmTree(x, z) {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.48, 7, 7), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+    trunk.position.y = 3.5; trunk.rotation.z = 0.08;
+    g.add(trunk);
+    const frondMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+    for (let a = 0; a < 5; a++) {
+      const f = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3.6, 5), frondMat);
+      f.position.set(Math.cos(a * 1.25) * 1.3, 6.8, Math.sin(a * 1.25) * 1.3);
+      f.rotation.z = -Math.cos(a * 1.25) * 1.1;
+      f.rotation.x = Math.sin(a * 1.25) * 1.1;
+      g.add(f);
+    }
+    g.position.set(x, 0, z);
+    exteriorGroup.add(g);
+  }
+  for (let z = -120; z <= 120; z += 26) {
+    addPalmTree(115 + (z % 7), z);
+    if (z % 52 === 0) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3, 6), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      pole.position.set(134, 1.5, z + 6);
+      const top = new THREE.Mesh(new THREE.ConeGeometry(2.4, 1, 8), new THREE.MeshLambertMaterial({ color: z > 0 ? 0xef4444 : 0x3b82f6 }));
+      top.position.set(134, 3, z + 6);
+      exteriorGroup.add(pole, top);
+    }
+  }
+
+  const decoBlocks = [
+    [-120, -60, 24, 24, 38, '#1e293b', '#fde047'],
+    [-120, 0, 26, 24, 44, '#334155', '#38bdf8'],
+    [-120, 60, 24, 24, 30, '#0f172a', '#fb923c'],
+    [60, -60, 22, 22, 28, '#1e293b', '#a5f3fc'],
+    [60, 60, 22, 22, 22, '#312e81', '#fde68a'],
+    [0, -120, 28, 20, 32, '#1f2937', '#93c5fd'],
+    [-60, -120, 24, 20, 26, '#27272a', '#fca5a5'],
+    [60, -120, 24, 20, 20, '#334155', '#bef264']
+  ];
+  decoBlocks.forEach(b => addBuilding(b[0], b[1], b[2], b[3], b[4], b[5], b[6], null));
+
+  // ==================== HUMANOID BUILDER ====================
+  function createCharacterMesh(shirtColor, pantsColor, skinColor = 0xf1c27d) {
+    const root = new THREE.Group();
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.85, 0.4), new THREE.MeshLambertMaterial({ color: shirtColor }));
+    torso.position.y = 1.25; torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), new THREE.MeshLambertMaterial({ color: skinColor }));
+    head.position.y = 1.95; head.castShadow = true;
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.8, 0.3), new THREE.MeshLambertMaterial({ color: pantsColor }));
+    legL.position.set(-0.18, 0.42, 0); legL.castShadow = true;
+    const legR = legL.clone();
+    legR.position.x = 0.18;
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), new THREE.MeshLambertMaterial({ color: shirtColor }));
+    armL.position.set(-0.48, 1.25, 0);
+    const armR = armL.clone();
+    armR.position.x = 0.48;
+    root.add(torso, head, legL, legR, armL, armR);
+    root.userData = { torso, head, legL, legR, armL, armR };
+    return root;
+  }
+
+  function makeNameSprite(text, color = '#38bdf8') {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(10,14,22,0.75)';
+    g.fillRect(20, 12, 216, 38);
+    g.font = 'bold 24px Inter, sans-serif';
+    g.fillStyle = color; g.textAlign = 'center';
+    g.fillText(text, 128, 39);
+    const tex = new THREE.CanvasTexture(c);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+    sp.scale.set(3.2, 0.8, 1);
+    sp.position.y = 2.65;
+    return sp;
+  }
+
+  const playerMesh = createCharacterMesh(0x334155, 0x1e293b);
+  playerMesh.position.copy(state.playerPos);
+  scene.add(playerMesh);
+
+  // ==================== DRIVABLE VEHICLES ====================
+  const vehicles = [];
+  function createVehicle(name, x, z, color, maxSpeed, isPolice = false) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.85, 4.4), new THREE.MeshLambertMaterial({ color }));
+    body.position.y = 0.7; body.castShadow = true;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.7, 2.2), new THREE.MeshLambertMaterial({ color: isPolice ? 0xffffff : 0x0f172a }));
+    cabin.position.set(0, 1.4, -0.2); cabin.castShadow = true;
+    g.add(body, cabin);
+
+    if (isPolice) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.35), new THREE.MeshBasicMaterial({ color: 0x3b82f6 }));
+      bar.position.set(0, 1.85, -0.2);
+      g.add(bar);
+    }
+
+    const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
+    [[-1.05, 1.35], [1.05, 1.35], [-1.05, -1.35], [1.05, -1.35]].forEach(p => {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.position.set(p[0], 0.4, p[1]);
+      g.add(w);
+    });
+
+    g.position.set(x, 0, z);
+    exteriorGroup.add(g);
+    const v = {
+      name, mesh: g, speed: 0, maxSpeed, yaw: 0, fuel: 100, hp: 100, isPolice
+    };
+    vehicles.push(v);
+    return v;
+  }
+
+  createVehicle('Comet GT', -8, 14, 0xef4444, 34);
+  createVehicle('Roman Taxi', -26, -10, 0xfacc15, 27);
+  createVehicle('LCPD Cruiser', 26, 22, 0x1e3a8a, 33, true);
+  createVehicle('Beach Bifta', 120, -14, 0x14b8a6, 29);
+  createVehicle('Banshee Coupe', -52, 14, 0x3b82f6, 36);
+
+  // ==================== INTERACTABLE NPCs ====================
+  const npcs = [];
+  const npcTemplates = [
+    { name: 'Brucie', shirt: 0xf97316, lines: ['Yo Niko! Looking jacked, bro! Hit the gym or Burger Shot!', 'Alpha lifestyle, baby!'] },
+    { name: 'Michelle', shirt: 0xec4899, lines: ['Liberty City never sleeps... watch out near the bank.', 'Love the ocean breeze over at Firefly Beach.'] },
+    { name: 'Jacob', shirt: 0x22c55e, lines: ['Respect, bredren. Need gear? Check Ammu-Nation east side.', 'Keep your fuel tank full at RON Gas, seen?'] },
+    { name: 'Officer Miller', shirt: 0x1d4ed8, lines: ['Keep the streets clean, citizen. No funny business.', 'Move along, everything is under control.'] },
+    { name: 'Street Vendor', shirt: 0xeab308, lines: ['Best burgers are at Burger Shot, two blocks north!', 'Hotel rooms are great if you need to lay low.'] },
+    { name: 'Beach Surfer', shirt: 0x06b6d4, lines: ['Waves are gnarly today! Grab that teal buggy on the sand.', 'Nothing beats a cold smoothie on the boardwalk.'] }
+  ];
+
+  for (let i = 0; i < 16; i++) {
+    const t = npcTemplates[i % npcTemplates.length];
+    const mesh = createCharacterMesh(t.shirt, 0x1e293b);
+    const px = i > 12 ? 126 + (i % 3) * 5 : (-80 + ((i * 29) % 160));
+    const pz = -75 + ((i * 37) % 150);
+    mesh.position.set(px, 0, pz);
+    mesh.add(makeNameSprite(t.name, '#e2e8f0'));
+    exteriorGroup.add(mesh);
+    npcs.push({
+      id: i, name: t.name, lines: t.lines, mesh,
+      yaw: Math.random() * Math.PI * 2, speed: 2.2 + Math.random() * 1.2,
+      timer: Math.random() * 4, hostile: false
+    });
+  }
+
+  // ==================== MULTIPLAYER PLAYERS ====================
+  const mpPlayers = [];
+  const mpProfiles = [
+    { name: 'Roman_Bowling', color: 0x38bdf8 },
+    { name: 'LibertyKing99', color: 0xa855f7 },
+    { name: 'Packie_McR', color: 0x22c55e },
+    { name: 'Kiki_LC', color: 0xf472b6 },
+    { name: 'DwayneForge', color: 0xf59e0b },
+    { name: 'Vlad_Broker', color: 0xef4444 }
+  ];
+
+  mpProfiles.forEach((p, idx) => {
+    const mesh = createCharacterMesh(p.color, 0x0f172a);
+    const x = -40 + idx * 24;
+    const z = (idx % 2 === 0 ? -28 : 28);
+    mesh.position.set(x, 0, z);
+    mesh.add(makeNameSprite(p.name, '#38bdf8'));
+    exteriorGroup.add(mesh);
+    mpPlayers.push({
+      name: p.name, color: p.color, mesh,
+      yaw: Math.random() * Math.PI * 2, speed: 5.5 + (idx % 3) * 1.5,
+      score: 1200 + idx * 450, isRemoteTab: false
+    });
+  });
+
+  const remoteTabs = {};
+  let bc = null;
+  try {
+    bc = new BroadcastChannel('liberty_city_iv_mp');
+    bc.onmessage = (ev) => {
+      const d = ev.data;
+      if (!d || d.room !== state.roomCode) return;
+      if (d.type === 'pos' && d.name !== state.playerName) {
+        if (!remoteTabs[d.name]) {
+          const mesh = createCharacterMesh(0x22d3ee, 0x1e293b);
+          mesh.add(makeNameSprite(d.name + ' [LIVE]', '#22d3ee'));
+          exteriorGroup.add(mesh);
+          remoteTabs[d.name] = { name: d.name, mesh, lastSeen: performance.now(), score: d.cash || 1500 };
+          addChatLine('System', `${d.name} joined room ${state.roomCode}!`, true);
+        }
+        const rt = remoteTabs[d.name];
+        rt.mesh.position.set(d.x, d.y, d.z);
+        rt.mesh.rotation.y = d.yaw;
+        rt.lastSeen = performance.now();
+        rt.score = d.cash || rt.score;
+      } else if (d.type === 'chat') {
+        addChatLine(d.name, d.text, false);
+      }
+    };
+  } catch (e) {}
+
+  // ==================== INTERIORS ====================
+  function buildInterior(zoneId) {
+    while (interiorGroup.children.length) interiorGroup.remove(interiorGroup.children[0]);
+    const room = new THREE.Group();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshLambertMaterial({ color: zoneId === 'majestic_hotel' ? 0x4c1d95 : 0x334155 }));
+    floor.rotation.x = -Math.PI / 2;
+    room.add(floor);
+
+    const wallMat = new THREE.MeshLambertMaterial({ color: zoneId === 'burger_shot' ? 0x991b1b : zoneId === 'majestic_hotel' ? 0x1e293b : 0x475569 });
+    [
+      [0, 3, -12, 24, 6, 0.5],
+      [0, 3, 12, 24, 6, 0.5],
+      [-12, 3, 0, 0.5, 6, 24],
+      [12, 3, 0, 0.5, 6, 24]
+    ].forEach(w => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w[3], w[4], w[5]), wallMat);
+      m.position.set(w[0], w[1], w[2]);
+      room.add(m);
+    });
+
+    const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(3, 3.8, 0.4), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+    exitDoor.position.set(0, 1.9, 11.6);
+    room.add(exitDoor);
+
+    if (zoneId === 'burger_shot' || zoneId === 'cluckin_bell') {
+      const counter = new THREE.Mesh(new THREE.BoxGeometry(10, 1.2, 2), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+      counter.position.set(0, 0.6, -5);
+      room.add(counter);
+      const cashier = createCharacterMesh(0xef4444, 0x111827);
+      cashier.position.set(0, 0, -7);
+      cashier.add(makeNameSprite('Cashier [E]', '#facc15'));
+      room.add(cashier);
+    } else if (zoneId === 'majestic_hotel') {
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.9, 5.5), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }));
+      bed.position.set(-5, 0.45, -5);
+      const blanket = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.4, 3.6), new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
+      blanket.position.set(-5, 0.72, -4);
+      const tv = new THREE.Mesh(new THREE.BoxGeometry(4, 2.2, 0.3), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      tv.position.set(5, 2.2, -11.5);
+      room.add(bed, blanket, tv);
+    } else {
+      const desk = new THREE.Mesh(new THREE.BoxGeometry(8, 1.2, 2), new THREE.MeshLambertMaterial({ color: 0x0f172a }));
+      desk.position.set(0, 0.6, -5);
+      room.add(desk);
+      const clerk = createCharacterMesh(0x22c55e, 0x111827);
+      clerk.position.set(0, 0, -7);
+      clerk.add(makeNameSprite('Attendant [E]', '#86efac'));
+      room.add(clerk);
+    }
+    interiorGroup.add(room);
+  }
+
+  function enterInterior(lm) {
+    state.savedExteriorPos.copy(state.playerPos);
+    state.currentZone = lm.id;
+    exteriorGroup.visible = false;
+    interiorGroup.visible = true;
+    buildInterior(lm.id);
+    state.playerPos.set(0, 0, 8);
+    state.playerYaw = Math.PI;
+    document.getElementById('location-name').textContent = lm.name;
+    document.getElementById('location-sub').textContent = 'Walk to counter [E] or green door to exit';
+    AudioSys.beep(520, 0.12);
+  }
+
+  function exitInterior() {
+    state.currentZone = 'exterior';
+    interiorGroup.visible = false;
+    exteriorGroup.visible = true;
+    state.playerPos.copy(state.savedExteriorPos);
+    document.getElementById('location-name').textContent = 'Broker — Downtown';
+    document.getElementById('location-sub').textContent = 'Explore buildings, beach, or grab a car [F]';
+    AudioSys.beep(380, 0.12);
+  }
+
+  // ==================== UI HELPERS & MODALS ====================
+  function showToast(msg) {
+    const area = document.getElementById('toast-area');
+    const el = document.createElement('div');
+    el.className = 'toast-msg';
+    el.textContent = msg;
+    area.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
+  }
+
+  function addChatLine(author, text, isSys) {
+    const log = document.getElementById('mp-chat-log');
+    const line = document.createElement('div');
+    line.className = 'chat-line';
+    if (isSys) {
+      line.innerHTML = `<span class="chat-sys">${text}</span>`;
+    } else {
+      line.innerHTML = `<span class="chat-author">${author}:</span> ${text}`;
+    }
+    log.appendChild(line);
+    log.scrollTop = log.scrollHeight;
+    if (log.children.length > 30) log.removeChild(log.firstChild);
+  }
+
+  function openModal(title, sub, items) {
+    state.modalOpen = true;
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-sub').textContent = sub;
+    const list = document.getElementById('modal-actions');
+    list.innerHTML = '';
+    items.forEach(it => {
+      const btn = document.createElement('button');
+      btn.className = 'action-item';
+      btn.innerHTML = `<div><div class="item-name">${it.name}</div><div class="item-desc">${it.desc || ''}</div></div>` +
+        (it.price ? `<div class="item-price">${it.price}</div>` : '');
+      btn.addEventListener('click', () => { it.onClick(); });
+      list.appendChild(btn);
+    });
+    document.getElementById('modal-backdrop').style.display = 'flex';
+  }
+
+  function closeModal() {
+    state.modalOpen = false;
+    document.getElementById('modal-backdrop').style.display = 'none';
+  }
+  document.getElementById('modal-close').addEventListener('click', closeModal);
+
+  function openLandmarkMenu(zoneId) {
+    if (zoneId === 'burger_shot' || zoneId === 'cluckin_bell') {
+      const title = zoneId === 'burger_shot' ? '🍔 Burger Shot Menu' : "🍗 Cluckin' Bell Menu";
+      openModal(title, 'Order food to restore Health & Hunger.', [
+        { name: 'Bleeder Burger', desc: '+25 Health, +30 Hunger', price: '$8', onClick: () => buyFood(8, 25, 30, 'Ate a Bleeder Burger!') },
+        { name: 'Heartstopper Meal', desc: '+60 Health, +65 Hunger', price: '$18', onClick: () => buyFood(18, 60, 65, 'Ate a Heartstopper Meal!') },
+        { name: 'Sprunk Soda', desc: '+15 Health, +15 Hunger', price: '$4', onClick: () => buyFood(4, 15, 15, 'Drank ice-cold Sprunk!') }
+      ]);
+    } else if (zoneId === 'majestic_hotel') {
+      openModal('🏨 Majestic Hotel — Room #402', `Current Outfit: ${state.outfit}`, [
+        { name: 'Sleep & Save Progress', desc: 'Full Health, +100% Rest, -2 Wanted Stars, Advances 6h', price: 'FREE', onClick: () => {
+          state.health = 100; state.wanted = Math.max(0, state.wanted - 2);
+          state.timeOfDay = (state.timeOfDay + 6) % 24;
+          saveProgress(); AudioSys.cash(); showToast('Slept in Room #402 & saved!'); closeModal();
+        }},
+        { name: 'Outfit: Liberty Suit', desc: 'Sharp dark suit', price: 'FREE', onClick: () => setOutfit('Liberty Suit', 0x111827, 0x0f172a) },
+        { name: 'Outfit: Beachwear', desc: 'Teal Hawaiian shirt', price: 'FREE', onClick: () => setOutfit('Beachwear', 0x06b6d4, 0xfde68a) },
+        { name: 'Outfit: Classic Jacket', desc: 'Niko street jacket', price: 'FREE', onClick: () => setOutfit('Classic Jacket', 0x334155, 0x1e293b) }
+      ]);
+    } else if (zoneId === 'ron_gas') {
+      const veh = state.inVehicle !== null ? vehicles[state.inVehicle] : vehicles[0];
+      openModal('⛽ RON Gas Station', `Nearest/Active Vehicle: ${veh.name} (${Math.round(veh.fuel)}% Fuel)`, [
+        { name: 'Refuel Tank (100%)', desc: 'Fill up with high-octane unleaded', price: '$20', onClick: () => {
+          if (state.cash < 20) return showToast('Not enough cash!');
+          state.cash -= 20; veh.fuel = 100; AudioSys.cash(); showToast(`${veh.name} refueled to 100%!`); closeModal();
+        }},
+        { name: 'Quick Repair', desc: 'Fix dents & restore vehicle HP', price: '$45', onClick: () => {
+          if (state.cash < 45) return showToast('Not enough cash!');
+          state.cash -= 45; veh.hp = 100; AudioSys.cash(); showToast(`${veh.name} repaired!`); closeModal();
+        }},
+        { name: 'Gas Station Hotdog', desc: '+20 Health, +25 Hunger', price: '$5', onClick: () => buyFood(5, 20, 25, 'Ate a hotdog!') }
+      ]);
+    } else if (zoneId === 'liberty_bank') {
+      openModal('🏦 Bank of Liberty', 'Manage your cash or risk a vault heist.', [
+        { name: 'Claim Daily Interest', desc: 'Collect +$250 bank bonus', price: '+$250', onClick: () => {
+          state.cash += 250; AudioSys.cash(); showToast('Collected $250 interest!'); saveProgress(); closeModal();
+        }},
+        { name: 'Hack Vault (High Risk)', desc: 'Steal $600 cash — triggers 2 Wanted Stars!', price: 'RISK', onClick: () => {
+          state.cash += 600; state.wanted = Math.min(5, state.wanted + 2);
+          AudioSys.cash(); showToast('Vault hacked! +$600 (LCPD alerted!)'); closeModal();
+        }}
+      ]);
+    } else if (zoneId === 'ammu_nation') {
+      openModal('🛡️ Ammu-Nation & Gear', 'Stock up on body armor and supplies.', [
+        { name: 'Body Armor Vest', desc: 'Restores Armor to 100%', price: '$120', onClick: () => {
+          if (state.cash < 120) return showToast('Not enough cash!');
+          state.cash -= 120; state.armor = 100; AudioSys.cash(); showToast('Equipped Body Armor (100%)'); closeModal();
+        }},
+        { name: 'First Aid Kit', desc: 'Restores Health to 100%', price: '$50', onClick: () => {
+          if (state.cash < 50) return showToast('Not enough cash!');
+          state.cash -= 50; state.health = 100; AudioSys.cash(); showToast('Health restored to 100%'); closeModal();
+        }}
+      ]);
+    } else if (zoneId === 'beach_zone') {
+      openModal('🏖️ Firefly Beach Stand', 'Refreshments by the ocean.', [
+        { name: 'Mango Smoothie', desc: '+25 Health, +20 Hunger', price: '$7', onClick: () => buyFood(7, 25, 20, 'Refreshing Mango Smoothie!') },
+        { name: 'Rent Beach Buggy', desc: 'Spawns Beach Bifta nearby', price: '$30', onClick: () => {
+          if (state.cash < 30) return showToast('Not enough cash!');
+          state.cash -= 30; vehicles[3].mesh.position.set(118, 0, 6); vehicles[3].fuel = 100;
+          AudioSys.cash(); showToast('Beach Bifta ready at the boardwalk!'); closeModal();
+        }}
+      ]);
+    }
+  }
+
+  function buyFood(cost, hp, hung, msg) {
+    if (state.cash < cost) return showToast('Not enough cash!');
+    state.cash -= cost;
+    state.health = Math.min(100, state.health + hp);
+    state.hunger = Math.min(100, state.hunger + hung);
+    AudioSys.eat();
+    saveProgress();
+    showToast(msg);
+    closeModal();
+  }
+
+  function setOutfit(name, shirt, pants) {
+    state.outfit = name;
+    playerMesh.userData.torso.material.color.setHex(shirt);
+    playerMesh.userData.armL.material.color.setHex(shirt);
+    playerMesh.userData.armR.material.color.setHex(shirt);
+    playerMesh.userData.legL.material.color.setHex(pants);
+    playerMesh.userData.legR.material.color.setHex(pants);
+    saveProgress();
+    showToast(`Outfit changed to ${name}`);
+    closeModal();
+  }
+
+  function openNpcDialogue(npc) {
+    const line = npc.lines[Math.floor(Math.random() * npc.lines.length)];
+    openModal(`💬 ${npc.name}`, `"${line}"`, [
+      { name: 'Friendly Chat', desc: 'Say hello & ask for city tips', onClick: () => {
+        showToast(`${npc.name}: "Check the radar for Burger Shot & RON Gas!"`); closeModal();
+      }},
+      { name: 'Give Tip ($10)', desc: 'Boost street respect', price: '$10', onClick: () => {
+        if (state.cash < 10) return showToast('Not enough cash!');
+        state.cash -= 10; AudioSys.cash(); showToast(`${npc.name} appreciates the $10!`); closeModal();
+      }},
+      { name: 'Hustle / Rob (+Cash)', desc: 'Steal $35 — adds +1 Wanted Star', price: 'RISK', onClick: () => {
+        state.cash += 35; state.wanted = Math.min(5, state.wanted + 1);
+        npc.hostile = true; AudioSys.beep(220, 0.2, 'sawtooth');
+        showToast(`Took $35 from ${npc.name}! LCPD notified.`); closeModal();
+      }}
+    ]);
+  }
+
+  function openMultiplayerLobby() {
+    const list = [
+      { name: `You (${state.playerName})`, desc: `Room ${state.roomCode} • Local + Multi-Tab Sync`, price: `$${state.cash.toLocaleString()}`, onClick: () => {} },
+      ...mpPlayers.map(p => ({
+        name: p.name, desc: 'Active in Liberty City (Simulated Player)', price: `$${p.score.toLocaleString()}`, onClick: () => {
+          showToast(`${p.name} is cruising near (${Math.round(p.mesh.position.x)}, ${Math.round(p.mesh.position.z)})`);
+        }
+      })),
+      ...Object.values(remoteTabs).map(rt => ({
+        name: rt.name + ' [LIVE TAB]', desc: 'Connected via BroadcastChannel', price: `$${rt.score}`, onClick: () => {}
+      }))
+    ];
+    openModal('🌐 Multiplayer Lobby (Room: ' + state.roomCode + ')',
+      'Simulated city players + real-time multi-tab sync (open another tab to play together!).', list);
+  }
+
+  function openHelpModal() {
+    openModal('🎮 Liberty City IV Controls', 'Full keyboard, mouse & touch support:', [
+      { name: 'W A S D / Arrows', desc: 'Walk, Sprint (Shift), or Drive Vehicle', onClick: closeModal },
+      { name: 'E Key', desc: 'Enter Buildings, Eat, Refuel, Sleep, Talk to NPCs', onClick: closeModal },
+      { name: 'F Key', desc: 'Enter or Exit Nearest Vehicle', onClick: closeModal },
+      { name: 'Mouse Drag', desc: 'Drag mouse to orbit camera • Space to Jump / Handbrake', onClick: closeModal },
+      { name: 'R / M / T / P', desc: 'R: Radio • M: Mute • T: Chat • P: Multiplayer Lobby', onClick: closeModal }
+    ]);
+  }
+
+  // ==================== INPUT HANDLING ====================
+  window.addEventListener('keydown', e => {
+    if (document.activeElement === document.getElementById('mp-chat-input')) {
+      if (e.key === 'Enter') sendChat();
+      if (e.key === 'Escape') document.getElementById('mp-chat-input').blur();
+      return;
+    }
+    state.keys[e.code] = true;
+    if (!state.started) return;
+    if (e.code === 'KeyE') handleInteract();
+    if (e.code === 'KeyF') handleVehicleToggle();
+    if (e.code === 'KeyR' && state.inVehicle !== null) AudioSys.cycleRadio();
+    if (e.code === 'KeyH' && state.inVehicle !== null) AudioSys.horn();
+    if (e.code === 'KeyM') toggleMute();
+    if (e.code === 'KeyP') openMultiplayerLobby();
+    if (e.code === 'KeyT') { e.preventDefault(); document.getElementById('mp-chat-input').focus(); }
+    if (e.code === 'Escape' && state.modalOpen) closeModal();
+  });
+
+  window.addEventListener('keyup', e => { state.keys[e.code] = false; });
+
+  let dragging = false, lastMX = 0, lastMY = 0;
+  canvas.addEventListener('mousedown', e => { dragging = true; lastMX = e.clientX; lastMY = e.clientY; });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging || !state.started || state.modalOpen) return;
+    state.camYaw -= (e.clientX - lastMX) * 0.006;
+    state.camPitch = Math.max(0.1, Math.min(1.1, state.camPitch + (e.clientY - lastMY) * 0.005));
+    lastMX = e.clientX; lastMY = e.clientY;
+  });
+  canvas.addEventListener('wheel', e => {
+    state.camDist = Math.max(5, Math.min(22, state.camDist + e.deltaY * 0.01));
+  }, { passive: true });
+
+  document.querySelectorAll('.touch-btn[data-key]').forEach(btn => {
+    const k = btn.dataset.key;
+    btn.addEventListener('touchstart', e => { e.preventDefault(); state.keys[k] = true; });
+    btn.addEventListener('touchend', e => { e.preventDefault(); state.keys[k] = false; });
+    btn.addEventListener('mousedown', () => { state.keys[k] = true; });
+    btn.addEventListener('mouseup', () => { state.keys[k] = false; });
+  });
+  document.querySelectorAll('.touch-btn[data-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.action === 'interact') handleInteract();
+      if (btn.dataset.action === 'vehicle') handleVehicleToggle();
+    });
+  });
+
+  document.getElementById('btn-mp-lobby').addEventListener('click', openMultiplayerLobby);
+  document.getElementById('btn-radio').addEventListener('click', () => {
+    if (state.inVehicle === null) return showToast('Enter a vehicle [F] to listen to the radio!');
+    AudioSys.cycleRadio();
+  });
+  function toggleMute() {
+    AudioSys.muted = !AudioSys.muted;
+    document.getElementById('btn-mute').textContent = AudioSys.muted ? '🔇 Muted [M]' : '🔊 Sound [M]';
+  }
+  document.getElementById('btn-mute').addEventListener('click', toggleMute);
+  document.getElementById('btn-controls').addEventListener('click', openHelpModal);
+  document.getElementById('btn-touch-toggle').addEventListener('click', () => {
+    const tc = document.getElementById('touch-controls');
+    tc.style.display = tc.style.display === 'block' ? 'none' : 'block';
+  });
+
+  function sendChat() {
+    const inp = document.getElementById('mp-chat-input');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    addChatLine(state.playerName, txt, false);
+    if (bc) bc.postMessage({ type: 'chat', room: state.roomCode, name: state.playerName, text: txt });
+    inp.value = '';
+    inp.blur();
+  }
+  document.getElementById('mp-send-btn').addEventListener('click', sendChat);
+
+  // ==================== INTERACTION LOGIC ====================
+  function findNearestInteractable() {
+    if (state.currentZone !== 'exterior') {
+      if (state.playerPos.z < -1) return { type: 'interior_counter', label: 'Open Menu / Actions' };
+      if (state.playerPos.z > 9.5) return { type: 'interior_exit', label: 'Exit to Liberty City' };
+      return null;
+    }
+    for (const lm of landmarks) {
+      const dist = Math.hypot(state.playerPos.x - lm.doorX, state.playerPos.z - lm.doorZ);
+      if (dist < (lm.id === 'ron_gas' ? 7 : 4.2)) {
+        return { type: 'landmark', lm, label: lm.prompt };
+      }
+    }
+    if (state.inVehicle === null) {
+      for (const npc of npcs) {
+        if (state.playerPos.distanceTo(npc.mesh.position) < 3.4) {
+          return { type: 'npc', npc, label: `Talk to ${npc.name}` };
+        }
+      }
+    }
+    return null;
+  }
+
+  function handleInteract() {
+    if (state.modalOpen) return;
+    const t = findNearestInteractable();
+    if (!t) return;
+    if (t.type === 'interior_counter') openLandmarkMenu(state.currentZone);
+    else if (t.type === 'interior_exit') exitInterior();
+    else if (t.type === 'landmark') {
+      if (t.lm.id === 'ron_gas' || t.lm.id === 'beach_zone') openLandmarkMenu(t.lm.id);
+      else enterInterior(t.lm);
+    } else if (t.type === 'npc') {
+      openNpcDialogue(t.npc);
+    }
+  }
+
+  function handleVehicleToggle() {
+    if (state.currentZone !== 'exterior') return showToast('Exit the building first!');
+    if (state.inVehicle !== null) {
+      const v = vehicles[state.inVehicle];
+      state.inVehicle = null;
+      playerMesh.visible = true;
+      state.playerPos.set(v.mesh.position.x + 2.4, 0, v.mesh.position.z);
+      AudioSys.updateEngine(false, 0);
+      document.getElementById('vehicle-hud').style.display = 'none';
+      return;
+    }
+    let bestIdx = -1, bestDist = 4.6;
+    vehicles.forEach((v, idx) => {
+      const d = state.playerPos.distanceTo(v.mesh.position);
+      if (d < bestDist) { bestDist = d; bestIdx = idx; }
+    });
+    if (bestIdx >= 0) {
+      state.inVehicle = bestIdx;
+      playerMesh.visible = false;
+      const v = vehicles[bestIdx];
+      document.getElementById('vehicle-hud').style.display = 'block';
+      document.getElementById('veh-name').textContent = v.name;
+      AudioSys.beep(180, 0.14, 'sawtooth');
+      showToast(`Driving ${v.name} — [R] Radio • [H] Horn`);
+    }
+  }
+
+  // ==================== COLLISION & RADAR ====================
+  function resolveCollisions(pos, radius = 0.6) {
+    if (state.currentZone !== 'exterior') {
+      pos.x = Math.max(-10.8, Math.min(10.8, pos.x));
+      pos.z = Math.max(-10.8, Math.min(10.8, pos.z));
+      return;
+    }
+    pos.x = Math.max(-180, Math.min(168, pos.x));
+    pos.z = Math.max(-175, Math.min(175, pos.z));
+    for (const c of colliders) {
+      if (pos.x + radius > c.minX && pos.x - radius < c.maxX &&
+          pos.z + radius > c.minZ && pos.z - radius < c.maxZ) {
+        const dx1 = Math.abs(pos.x - c.minX), dx2 = Math.abs(c.maxX - pos.x);
+        const dz1 = Math.abs(pos.z - c.minZ), dz2 = Math.abs(c.maxZ - pos.z);
+        const m = Math.min(dx1, dx2, dz1, dz2);
+        if (m === dx1) pos.x = c.minX - radius;
+        else if (m === dx2) pos.x = c.maxX + radius;
+        else if (m === dz1) pos.z = c.minZ - radius;
+        else pos.z = c.maxZ + radius;
+      }
+    }
+  }
+
+  const radarCanvas = document.getElementById('radar-canvas');
+  const rctx = radarCanvas.getContext('2d');
+
+  function drawRadar() {
+    const w = 156, h = 156, cx = 78, cy = 78;
+    rctx.clearRect(0, 0, w, h);
+
+    rctx.save();
+    rctx.beginPath(); rctx.arc(cx, cy, 68, 0, Math.PI * 2); rctx.clip();
+    rctx.fillStyle = '#0f172a'; rctx.fillRect(0, 0, w, h);
+
+    const scale = 0.45;
+    const px = state.playerPos.x, pz = state.playerPos.z;
+
+    const beachX = cx + (105 - px) * scale;
+    rctx.fillStyle = '#d97706'; rctx.fillRect(beachX, 0, 34, h);
+    rctx.fillStyle = '#0284c7'; rctx.fillRect(beachX + 34, 0, w, h);
+
+    rctx.strokeStyle = '#334155'; rctx.lineWidth = 5;
+    roadXs.forEach(rx => {
+      const sx = cx + (rx - px) * scale;
+      rctx.beginPath(); rctx.moveTo(sx, 0); rctx.lineTo(sx, h); rctx.stroke();
+    });
+    roadZs.forEach(rz => {
+      const sy = cy + (rz - pz) * scale;
+      rctx.beginPath(); rctx.moveTo(0, sy); rctx.lineTo(w, sy); rctx.stroke();
+    });
+
+    landmarks.forEach(lm => {
+      const lx = cx + (lm.doorX - px) * scale;
+      const ly = cy + (lm.doorZ - pz) * scale;
+      rctx.fillStyle = lm.color;
+      rctx.beginPath(); rctx.arc(lx, ly, 4, 0, Math.PI * 2); rctx.fill();
+    });
+
+    mpPlayers.forEach(mp => {
+      const mx = cx + (mp.mesh.position.x - px) * scale;
+      const my = cy + (mp.mesh.position.z - pz) * scale;
+      rctx.fillStyle = '#38bdf8';
+      rctx.beginPath(); rctx.arc(mx, my, 3, 0, Math.PI * 2); rctx.fill();
+    });
+
+    vehicles.forEach(v => {
+      const vx = cx + (v.mesh.position.x - px) * scale;
+      const vy = cy + (v.mesh.position.z - pz) * scale;
+      rctx.fillStyle = v.isPolice ? '#60a5fa' : '#e2e8f0';
+      rctx.fillRect(vx - 2, vy - 2, 4, 4);
+    });
+
+    rctx.fillStyle = '#facc15';
+    rctx.beginPath(); rctx.arc(cx, cy, 4.5, 0, Math.PI * 2); rctx.fill();
+    rctx.restore();
+
+    rctx.lineWidth = 5;
+    rctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    rctx.beginPath(); rctx.arc(cx, cy, 72, Math.PI * 0.55, Math.PI * 1.45); rctx.stroke();
+    rctx.strokeStyle = '#22c55e';
+    rctx.beginPath(); rctx.arc(cx, cy, 72, Math.PI * 0.55, Math.PI * (0.55 + 0.9 * (state.health / 100))); rctx.stroke();
+
+    rctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    rctx.beginPath(); rctx.arc(cx, cy, 72, -Math.PI * 0.45, Math.PI * 0.45); rctx.stroke();
+    rctx.strokeStyle = '#38bdf8';
+    rctx.beginPath(); rctx.arc(cx, cy, 72, -Math.PI * 0.45, Math.PI * (-0.45 + 0.9 * (state.armor / 100))); rctx.stroke();
+  }
+
+  // ==================== MAIN 60 FPS GAME LOOP ====================
+  let lastBcSend = 0;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    const dt = Math.min(0.05, (now - state.lastTime) / 1000);
+    state.lastTime = now;
+
+    state.fpsFrames++;
+    if (now - state.fpsLast >= 500) {
+      state.fpsValue = Math.round((state.fpsFrames * 1000) / (now - state.fpsLast));
+      document.getElementById('fps-counter').textContent = state.fpsValue + ' FPS';
+      state.fpsFrames = 0;
+      state.fpsLast = now;
+    }
+
+    if (state.started && !state.modalOpen) {
+      state.timeOfDay = (state.timeOfDay + dt * 0.04) % 24;
+      const hrs = Math.floor(state.timeOfDay);
+      const mins = Math.floor((state.timeOfDay % 1) * 60);
+      const isNight = hrs < 6 || hrs >= 19;
+      document.getElementById('clock-badge').textContent =
+        `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')} • ${isNight ? 'Night' : 'Day'}`;
+      const skyColor = isNight ? 0x0b1120 : (hrs > 16.5 ? 0xfb923c : 0x7ab8e8);
+      scene.background.lerp(new THREE.Color(skyColor), 0.02);
+      scene.fog.color.copy(scene.background);
+      sunLight.intensity = isNight ? 0.25 : 1.05;
+
+      const fwd = (state.keys['KeyW'] || state.keys['ArrowUp'] ? 1 : 0) - (state.keys['KeyS'] || state.keys['ArrowDown'] ? 1 : 0);
+      const turn = (state.keys['KeyA'] || state.keys['ArrowLeft'] ? 1 : 0) - (state.keys['KeyD'] || state.keys['ArrowRight'] ? 1 : 0);
+
+      if (state.inVehicle !== null) {
+        const v = vehicles[state.inVehicle];
+        if (v.fuel > 0) {
+          v.speed += fwd * 24 * dt;
+          v.fuel = Math.max(0, v.fuel - Math.abs(v.speed) * 0.008 * dt);
+        }
+        if (state.keys['Space']) v.speed *= Math.pow(0.05, dt);
+        v.speed *= Math.pow(0.35, dt);
+        v.speed = Math.max(-12, Math.min(v.maxSpeed, v.speed));
+        if (Math.abs(v.speed) > 0.5) {
+          v.yaw += turn * 2.3 * dt * Math.sign(v.speed);
+        }
+        v.mesh.position.x -= Math.sin(v.yaw) * v.speed * dt;
+        v.mesh.position.z -= Math.cos(v.yaw) * v.speed * dt;
+        resolveCollisions(v.mesh.position, 1.8);
+        v.mesh.rotation.y = v.yaw;
+        state.playerPos.copy(v.mesh.position);
+        state.playerYaw = v.yaw;
+
+        AudioSys.updateEngine(true, v.speed / v.maxSpeed);
+        document.getElementById('speed-val').textContent = Math.round(Math.abs(v.speed) * 2.8);
+        document.getElementById('fuel-bar').style.width = v.fuel + '%';
+        document.getElementById('fuel-bar').style.background = v.fuel < 20 ? '#ef4444' : '#22c55e';
+      } else {
+        const sprint = state.keys['ShiftLeft'] || state.keys['ShiftRight'] ? 1.55 : 1.0;
+        const moveSpeed = 9.5 * sprint;
+        let mx = 0, mz = 0;
+        if (fwd !== 0 || turn !== 0) {
+          const forwardVec = new THREE.Vector3(-Math.sin(state.camYaw), 0, -Math.cos(state.camYaw));
+          const rightVec = new THREE.Vector3(Math.cos(state.camYaw), 0, -Math.sin(state.camYaw));
+          const moveDir = new THREE.Vector3()
+            .addScaledVector(forwardVec, fwd)
+            .addScaledVector(rightVec, -turn)
+            .normalize();
+          mx = moveDir.x * moveSpeed * dt;
+          mz = moveDir.z * moveSpeed * dt;
+          state.playerYaw = Math.atan2(-moveDir.x, -moveDir.z);
+          state.walkCycle += dt * 10 * sprint;
+        }
+        state.playerPos.x += mx;
+        state.playerPos.z += mz;
+        resolveCollisions(state.playerPos, 0.55);
+
+        if (state.keys['Space'] && state.onGround) {
+          state.playerVelY = 8.5; state.onGround = false;
+        }
+        state.playerVelY -= 22 * dt;
+        state.playerPos.y += state.playerVelY * dt;
+        if (state.playerPos.y <= 0) {
+          state.playerPos.y = 0; state.playerVelY = 0; state.onGround = true;
+        }
+
+        playerMesh.position.copy(state.playerPos);
+        playerMesh.rotation.y = state.playerYaw;
+        const swing = (fwd !== 0 || turn !== 0) ? Math.sin(state.walkCycle) * 0.55 : 0;
+        playerMesh.userData.legL.rotation.x = swing;
+        playerMesh.userData.legR.rotation.x = -swing;
+        playerMesh.userData.armL.rotation.x = -swing * 0.8;
+        playerMesh.userData.armR.rotation.x = swing * 0.8;
+      }
+
+      if (state.currentZone === 'exterior') {
+        const locName = state.playerPos.x > 105 ? 'Firefly Beach & Boardwalk' :
+                        state.playerPos.z < -20 ? 'North Broker — Commercial' : 'Broker — Downtown';
+        document.getElementById('location-name').textContent = locName;
+      }
+
+      state.hunger = Math.max(0, state.hunger - dt * 0.12);
+      document.getElementById('hunger-bar').style.width = state.hunger + '%';
+      document.getElementById('cash-display').textContent = '$' + state.cash.toLocaleString();
+      const starsEl = document.getElementById('wanted-stars').children;
+      for (let i = 0; i < 5; i++) {
+        starsEl[i].className = i < state.wanted ? 'star-on' : 'star-off';
+      }
+
+      const target = findNearestInteractable();
+      const promptEl = document.getElementById('interact-prompt');
+      if (target) {
+        promptEl.style.display = 'flex';
+        document.getElementById('interact-text').textContent = target.label;
+      } else {
+        promptEl.style.display = 'none';
+      }
+
+      const tSec = now * 0.002;
+      const posAttr = oceanGeo.attributes.position;
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i), vz = posAttr.getZ(i);
+        posAttr.setY(i, oceanBaseY[i] + Math.sin(vx * 0.15 + tSec) * 0.35 + Math.cos(vz * 0.12 + tSec) * 0.25);
+      }
+      posAttr.needsUpdate = true;
+
+      npcs.forEach(n => {
+        n.timer -= dt;
+        if (n.timer <= 0) {
+          n.yaw += (Math.random() - 0.5) * 2.2;
+          n.timer = 2 + Math.random() * 4;
+        }
+        n.mesh.position.x += Math.sin(n.yaw) * n.speed * dt;
+        n.mesh.position.z += Math.cos(n.yaw) * n.speed * dt;
+        resolveCollisions(n.mesh.position, 0.5);
+        n.mesh.rotation.y = n.yaw;
+      });
+
+      mpPlayers.forEach(mp => {
+        mp.mesh.position.x += Math.sin(mp.yaw) * mp.speed * dt;
+        mp.mesh.position.z += Math.cos(mp.yaw) * mp.speed * dt;
+        if (Math.abs(mp.mesh.position.x) > 110 || Math.abs(mp.mesh.position.z) > 110) mp.yaw += Math.PI * 0.85;
+        resolveCollisions(mp.mesh.position, 0.6);
+        mp.mesh.rotation.y = mp.yaw;
+      });
+
+      if (bc && now - lastBcSend > 80) {
+        lastBcSend = now;
+        bc.postMessage({
+          type: 'pos', room: state.roomCode, name: state.playerName,
+          x: state.playerPos.x, y: state.playerPos.y, z: state.playerPos.z,
+          yaw: state.playerYaw, cash: state.cash
+        });
+      }
+
+      drawRadar();
+    }
+
+    const targetCamX = state.playerPos.x + Math.sin(state.camYaw) * Math.cos(state.camPitch) * state.camDist;
+    const targetCamY = state.playerPos.y + 2.2 + Math.sin(state.camPitch) * state.camDist;
+    const targetCamZ = state.playerPos.z + Math.cos(state.camYaw) * Math.cos(state.camPitch) * state.camDist;
+    camera.position.lerp(new THREE.Vector3(targetCamX, targetCamY, targetCamZ), 0.14);
+    camera.lookAt(state.playerPos.x, state.playerPos.y + 1.5, state.playerPos.z);
+
+    renderer.render(scene, camera);
+  }
+
+  document.getElementById('start-btn').addEventListener('click', () => {
+    const nameVal = document.getElementById('player-name-input').value.trim();
+    if (nameVal) state.playerName = nameVal;
+    const qual = document.getElementById('graphics-select').value;
+    renderer.shadowMap.enabled = (qual === 'high');
+    AudioSys.init();
+    AudioSys.beep(520, 0.12);
+    document.getElementById('start-screen').style.display = 'none';
+    document.getElementById('hud').style.display = 'block';
+    state.started = true;
+    saveProgress();
+    addChatLine('System', `Welcome ${state.playerName} to Liberty City (${state.roomCode})!`, true);
+    setTimeout(() => addChatLine('Roman_Bowling', 'Hey cousin! Let’s grab a burger at Burger Shot!'), 1800);
+    setTimeout(() => addChatLine('LibertyKing99', 'Anyone down at Firefly Beach?'), 4500);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  window.onload = () => {
+    drawRadar();
+    requestAnimationFrame(animate);
+  };
+})();
+</script>
+</body>
+</html>
